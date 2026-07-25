@@ -1,0 +1,46 @@
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Secrets & environment config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*
+*accessKeys*.csv
+
+# Database (local data, not source)
+expense_tracker.db
+*.db
+*.sqlite
+*.sqlite3
+
+# Flask
+instance/
+.webassets-cache
+
+# Testing & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Claude Code (machine-local)
+.claude/plans/
+.claude/settings.local.json
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# macOS
+.DS_Store
