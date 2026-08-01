@@ -22,6 +22,7 @@
                     <button type="submit" class="btn btn-primary">Apply Filter</button>
                     <a href="{{ url_for('profile') }}" class="btn btn-secondary">Reset</a>
                 </div>
+
                 {% if request.args.get('start_date') or request.args.get('end_date') %}
                 <div class="filter-info">
                     <span class="filter-status">Filter active: </span>
