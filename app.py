@@ -4,6 +4,7 @@ from flask import Flask, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 
 from database.db import create_user, get_db, get_user_by_email, init_db, seed_db
+from database.queries import get_user_by_id, get_summary_stats, get_recent_transactions, get_category_breakdown
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key")
@@ -47,7 +48,7 @@ def register():
     user_id = create_user(name, email, password)
     session["user_id"] = user_id
     session["name"] = name
-    return redirect(url_for("profile"))
+    return redirect(url_for("landing"))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -97,39 +98,44 @@ def profile():
     if not session.get("user_id"):
         return redirect(url_for("login"))
 
-    user = {
-        "name": "Demo User",
-        "email": "demo@spendly.com",
-        "initials": "DU",
-        "member_since": "March 2025",
-    }
+    user_id = session["user_id"]
 
+    # --------------------------------------------------------------
+    # SubAgent: user info (optional, but we keep here)
+    # --------------------------------------------------------------
+    user = get_user_by_id(user_id)  # returns dict with name,email,initials,member_since
+
+    # --------------------------------------------------------------
+    # SubAgent 2 – Summary stats
+    # --------------------------------------------------------------
+    # >>> BEGIN SUBAGENT 2 SECTION >>>
+    stats_data = get_summary_stats(user_id)
+    if stats_data["top_category"] == "—":
+        top_category_value = "—"
+        top_category_sublabel = "₹0.00"
+    else:
+        top_category_value = stats_data["top_category"]
+        top_category_sublabel = f"₹{stats_data['top_category_amount']:.2f}"
     stats = [
-        {"label": "Total spent", "value": "₹421.24", "sublabel": "this month"},
-        {"label": "Transactions", "value": "8", "sublabel": "logged"},
-        {"label": "Top category", "value": "Shopping", "sublabel": "₹150.00"},
+        {"label": "Total spent", "value": f"₹{stats_data['total_spent']}", "sublabel": "this month"},
+        {"label": "Transactions", "value": str(stats_data["transaction_count"]), "sublabel": "logged"},
+        {"label": "Top category", "value": top_category_value, "sublabel": top_category_sublabel},
     ]
+    # <<< END SUBAGENT 2 SECTION <<<
 
-    transactions = [
-        {"date": "2026-07-27", "description": "Groceries", "category": "Food", "amount": "45.50"},
-        {"date": "2026-07-25", "description": "Bus pass", "category": "Transport", "amount": "12.00"},
-        {"date": "2026-07-23", "description": "Electricity bill", "category": "Bills", "amount": "89.99"},
-        {"date": "2026-07-21", "description": "Pharmacy", "category": "Health", "amount": "25.00"},
-        {"date": "2026-07-18", "description": "Movie night", "category": "Entertainment", "amount": "60.00"},
-        {"date": "2026-07-16", "description": "New shoes", "category": "Shopping", "amount": "150.00"},
-        {"date": "2026-07-13", "description": "Coffee", "category": "Food", "amount": "8.75"},
-        {"date": "2026-07-10", "description": "Misc", "category": "Other", "amount": "30.00"},
-    ]
+    # --------------------------------------------------------------
+    # SubAgent 1 – Transaction history
+    # --------------------------------------------------------------
+    # >>> BEGIN SUBAGENT 1 SECTION >>>
+    transactions = get_recent_transactions(user_id)
+    # <<< END SUBAGENT 1 SECTION <<<
 
-    categories = [
-        {"name": "Shopping", "total": "150.00", "bar_class": "bar-w-100"},
-        {"name": "Bills", "total": "89.99", "bar_class": "bar-w-60"},
-        {"name": "Entertainment", "total": "60.00", "bar_class": "bar-w-40"},
-        {"name": "Food", "total": "54.25", "bar_class": "bar-w-40"},
-        {"name": "Other", "total": "30.00", "bar_class": "bar-w-20"},
-        {"name": "Health", "total": "25.00", "bar_class": "bar-w-20"},
-        {"name": "Transport", "total": "12.00", "bar_class": "bar-w-10"},
-    ]
+    # --------------------------------------------------------------
+    # SubAgent 3 – Category breakdown
+    # --------------------------------------------------------------
+    # >>> BEGIN SUBAGENT 3 SECTION >>>
+    categories = get_category_breakdown(user_id)
+    # <<< END SUBAGENT 3 SECTION <<<
 
     return render_template(
         "profile.html",
