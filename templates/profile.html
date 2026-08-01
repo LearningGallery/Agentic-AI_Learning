@@ -7,6 +7,36 @@
 <section class="profile-section">
     <div class="profile-container">
 
+        <!-- Date Filter Form -->
+        <div class="date-filter-section">
+            <form method="GET" action="{{ url_for('profile') }}" class="date-filter-form">
+                <div class="form-group">
+                    <label for="start_date">Start Date</label>
+                    <input type="date" id="start_date" name="start_date" value="{{ request.args.get('start_date', '') }}">
+                </div>
+                <div class="form-group">
+                    <label for="end_date">End Date</label>
+                    <input type="date" id="end_date" name="end_date" value="{{ request.args.get('end_date', '') }}">
+                </div>
+                <div class="form-group">
+                    <button type="submit" class="btn btn-primary">Apply Filter</button>
+                    <a href="{{ url_for('profile') }}" class="btn btn-secondary">Reset</a>
+                </div>
+
+                {% if request.args.get('start_date') or request.args.get('end_date') %}
+                <div class="filter-info">
+                    <span class="filter-status">Filter active: </span>
+                    {% if request.args.get('start_date') %}
+                        <span class="filter-date">{{ request.args.get('start_date') }}</span>
+                        {% if request.args.get('end_date') %} to <span class="filter-date">{{ request.args.get('end_date') }}</span>{% else %} to present{% endif %}
+                    {% elif request.args.get('end_date') %}
+                        <span class="filter-date">Start</span> to <span class="filter-date">{{ request.args.get('end_date') }}</span>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </form>
+        </div>
+
         <div class="profile-card profile-user-card">
             <div class="profile-avatar">{{ user.initials }}</div>
             <div class="profile-user-info">
@@ -57,9 +87,9 @@
                 <div class="cat-row">
                     <span class="cat-row-name">{{ cat.name }}</span>
                     <div class="cat-bar-track">
-                        <div class="cat-bar cat-bar-{{ cat.name|lower }} {{ cat.bar_class }}"></div>
+                        <div class="cat-bar cat-bar-{{ cat.name|lower }} {{ 'bar-w-' ~ cat.pct }}"></div>
                     </div>
-                    <span class="cat-row-total">₹{{ cat.total }}</span>
+                    <span class="cat-row-total">₹{{ '%.2f'|format(cat.amount) }}</span>
                 </div>
                 {% endfor %}
             </div>

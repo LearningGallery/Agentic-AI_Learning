@@ -51,7 +51,7 @@ def get_user_by_id(user_id: int) -> dict | None:
         conn.close()
 
 
-def get_summary_stats(user_id: int) -> dict:
+def get_summary_stats(user_id: int, start_date: str = None, end_date: str = None) -> dict:
     """
     Return summary statistics for a user:
         total_spent (float),
@@ -61,16 +61,30 @@ def get_summary_stats(user_id: int) -> dict:
     """
     conn = get_db()
     try:
+        # Build conditions and parameters
+        conditions = ["user_id = ?"]
+        params = [user_id]
+
+        # Add date filters if provided
+        if start_date:
+            conditions.append("date >= ?")
+            params.append(start_date)
+        if end_date:
+            conditions.append("date <= ?")
+            params.append(end_date)
+
+        where_clause = " AND ".join(conditions)
+
         # total spent and count
         agg = conn.execute(
-            """
+            f"""
             SELECT
                 COALESCE(SUM(amount), 0) AS total,
                 COUNT(*) AS cnt
             FROM expenses
-            WHERE user_id = ?
+            WHERE {where_clause}
             """,
-            (user_id,),
+            params,
         ).fetchone()
 
         total_spent = float(agg["total"]) if agg["total"] is not None else 0.0
@@ -78,15 +92,15 @@ def get_summary_stats(user_id: int) -> dict:
 
         # top category – the category with the highest summed amount
         top_row = conn.execute(
-            """
+            f"""
             SELECT category, SUM(amount) AS cat_total
             FROM expenses
-            WHERE user_id = ?
+            WHERE {where_clause}
             GROUP BY category
             ORDER BY cat_total DESC, category
             LIMIT 1
             """,
-            (user_id,),
+            params,
         ).fetchone()
 
         if top_row and top_row["cat_total"] is not None:
@@ -106,22 +120,39 @@ def get_summary_stats(user_id: int) -> dict:
         conn.close()
 
 
-def get_recent_transactions(user_id: int, limit: int = 10) -> list[dict]:
+def get_recent_transactions(user_id: int, limit: int = 10, start_date: str = None, end_date: str = None) -> list[dict]:
     """
     Return the most recent expenses for a user, newest first.
     Each item: {date, description, category, amount}
     """
     conn = get_db()
     try:
+        # Build conditions and parameters
+        conditions = ["user_id = ?"]
+        params = [user_id]
+
+        # Add date filters if provided
+        if start_date:
+            conditions.append("date >= ?")
+            params.append(start_date)
+        if end_date:
+            conditions.append("date <= ?")
+            params.append(end_date)
+
+        where_clause = " AND ".join(conditions)
+
+        # Add limit parameter
+        params.append(limit)
+
         rows = conn.execute(
-            """
+            f"""
             SELECT date, description, category, amount
             FROM expenses
-            WHERE user_id = ?
+            WHERE {where_clause}
             ORDER BY date DESC, id DESC
             LIMIT ?
             """,
-            (user_id, limit),
+            params,
         ).fetchall()
         # Convert sqlite3.Row objects to plain dicts for the template
         return [
@@ -137,7 +168,7 @@ def get_recent_transactions(user_id: int, limit: int = 10) -> list[dict]:
         conn.close()
 
 
-def get_category_breakdown(user_id: int) -> list[dict]:
+def get_category_breakdown(user_id: int, start_date: str = None, end_date: str = None) -> list[dict]:
     """
     Return a list of categories with their total amount and percentage of total.
     Each item: {name, amount (float), pct (int percentage of total, rounded to nearest int)}.
@@ -146,15 +177,29 @@ def get_category_breakdown(user_id: int) -> list[dict]:
     """
     conn = get_db()
     try:
+        # Build conditions and parameters
+        conditions = ["user_id = ?"]
+        params = [user_id]
+
+        # Add date filters if provided
+        if start_date:
+            conditions.append("date >= ?")
+            params.append(start_date)
+        if end_date:
+            conditions.append("date <= ?")
+            params.append(end_date)
+
+        where_clause = " AND ".join(conditions)
+
         # Get raw sums per category
         rows = conn.execute(
-            """
+            f"""
             SELECT category, SUM(amount) AS total
             FROM expenses
-            WHERE user_id = ?
+            WHERE {where_clause}
             GROUP BY category
             """,
-            (user_id,),
+            params,
         ).fetchall()
 
         if not rows:
