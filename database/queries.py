@@ -54,7 +54,7 @@ def get_user_by_id(user_id: int) -> dict | None:
 def get_summary_stats(user_id: int) -> dict:
     """
     Return summary statistics for a user:
-        total_spent (string with 2 decimals),
+        total_spent (float),
         transaction_count (int),
         top_category (string or "—" if no expenses),
         top_category_amount (float, amount for the top category, 0.0 if none)
@@ -73,8 +73,7 @@ def get_summary_stats(user_id: int) -> dict:
             (user_id,),
         ).fetchone()
 
-        total_raw = float(agg["total"]) if agg["total"] is not None else 0.0
-        total_spent = f"{total_raw:.2f}"
+        total_spent = float(agg["total"]) if agg["total"] is not None else 0.0
         transaction_count = int(agg["cnt"])
 
         # top category – the category with the highest summed amount
@@ -140,9 +139,10 @@ def get_recent_transactions(user_id: int, limit: int = 10) -> list[dict]:
 
 def get_category_breakdown(user_id: int) -> list[dict]:
     """
-    Return a list of categories with their total amount and bar class for width.
-    Each item: {name, total (string with 2 decimals), bar_class (e.g., "bar-w-80")}.
-    The bar width is based on the proportion of the maximum amount (rounded to nearest 10).
+    Return a list of categories with their total amount and percentage of total.
+    Each item: {name, amount (float), pct (int percentage of total, rounded to nearest int)}.
+    The pct values sum to 100; uses integer rounding and adjusts the largest category
+    to absorb any rounding remainder.
     """
     conn = get_db()
     try:
@@ -162,38 +162,53 @@ def get_category_breakdown(user_id: int) -> list[dict]:
 
         # Convert to list of dicts with float totals
         cat_list = [
-            {"name": r["category"], "total_raw": float(r["total"])}
+            {"name": r["category"], "amount": float(r["total"])}
             for r in rows
         ]
 
-        # Find the maximum total to scale bar widths
-        max_total = max(item["total_raw"] for item in cat_list)
-        if max_total == 0:
-            # All amounts zero -> set bar width to 10 (minimum visible) or 0? We'll use 10.
+        # Calculate total across all categories
+        total_amount = sum(item["amount"] for item in cat_list)
+
+        if total_amount == 0:
+            # All amounts zero -> set percentage to 0 for all
             for item in cat_list:
-                item["total"] = f"{item['total_raw']:.2f}"
-                item["bar_class"] = "bar-w-10"
+                item["pct"] = 0
+            # Adjust first category to make sum 100 (if there are categories)
+            if cat_list:
+                cat_list[0]["pct"] = 100
             return cat_list
 
-        # Build result with total string and bar class
+        # Calculate initial percentages (as floats)
         for item in cat_list:
-            # Format total as string with two decimals
-            item["total"] = f"{item['total_raw']:.2f}"
-            # Compute percentage of max, round to nearest 10, clamp between 10 and 100
-            pct_of_max = (item["total_raw"] / max_total) * 100
-            # Round to nearest 10
-            rounded = int(round(pct_of_max / 10) * 10)
-            # Ensure at least 10 (so bar is visible) and at most 100
-            if rounded < 10:
-                rounded = 10
-            if rounded > 100:
-                rounded = 100
-            item["bar_class"] = f"bar-w-{rounded}"
-            # Remove the raw key
-            del item["total_raw"]
+            item["pct_float"] = (item["amount"] / total_amount) * 100
 
-        # Optional: sort by amount descending for consistent ordering
-        cat_list.sort(key=lambda x: float(x["total"]), reverse=True)
+        # Get integer percentages by rounding
+        for item in cat_list:
+            item["pct"] = int(round(item["pct_float"]))
+
+        # Calculate sum of rounded percentages
+        sum_pct = sum(item["pct"] for item in cat_list)
+
+        # Adjust to make sum exactly 100
+        # Add/subtract the difference from the largest category
+        difference = 100 - sum_pct
+        if difference != 0 and cat_list:
+            # Find index of category with largest amount (to minimize visual impact)
+            max_idx = max(range(len(cat_list)), key=lambda i: cat_list[i]["amount"])
+            cat_list[max_idx]["pct"] += difference
+
+            # Ensure percentage stays in valid range 0-100
+            if cat_list[max_idx]["pct"] < 0:
+                cat_list[max_idx]["pct"] = 0
+            elif cat_list[max_idx]["pct"] > 100:
+                cat_list[max_idx]["pct"] = 100
+
+        # Remove temporary key
+        for item in cat_list:
+            del item["pct_float"]
+
+        # Sort by amount descending for consistent ordering
+        cat_list.sort(key=lambda x: x["amount"], reverse=True)
         return cat_list
     finally:
         conn.close()
