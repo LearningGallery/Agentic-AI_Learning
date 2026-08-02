@@ -1,0 +1,90 @@
+# Docker Compose for Spendly - Production-like Local Testing
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+version: '3.8'
+
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    # Remove port exposure for production (access only via internal network)
+    ports: []
+    # Add resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  redis:
+    command: >
+      redis-server
+      --appendonly yes
+      --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    ports: []
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  web:
+    environment:
+      # Production settings
+      FLASK_ENV: production
+      DEBUG: false
+
+      # Security - require these to be set
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set}
+
+      # Strict session security
+      SESSION_COOKIE_SECURE: true
+      SESSION_COOKIE_HTTPONLY: true
+      SESSION_COOKIE_SAMESITE: Strict
+      JWT_COOKIE_SECURE: true
+
+      # Database with credentials from env
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+      # Redis with auth
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+
+      # Production logging
+      LOG_LEVEL: INFO
+
+      # Monitoring (optional)
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      PROMETHEUS_ENABLED: ${PROMETHEUS_ENABLED:-false}
+
+    # Remove volume mounts for code (no hot-reload in production)
+    volumes:
+      - app_logs:/app/logs
+      - app_uploads:/app/uploads
+
+    # Resource limits for production
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+      replicas: 1
+
+    # More aggressive health checks
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s

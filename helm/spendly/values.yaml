@@ -1,0 +1,262 @@
+# Default values for Spendly Helm chart
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# Global settings
+global:
+  # Image pull secrets for private registries
+  imagePullSecrets: []
+
+# Namespace
+namespace: spendly
+
+# Application configuration
+app:
+  name: spendly
+  replicaCount: 2
+
+  image:
+    repository: spendly/app
+    pullPolicy: IfNotPresent
+    tag: "latest"
+
+  service:
+    type: ClusterIP
+    port: 80
+    targetPort: 5000
+
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "250m"
+    limits:
+      memory: "1Gi"
+      cpu: "1000m"
+
+  # Autoscaling
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+
+  # Probes
+  livenessProbe:
+    enabled: true
+    path: /health
+    initialDelaySeconds: 15
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+  readinessProbe:
+    enabled: true
+    path: /health
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+  startupProbe:
+    enabled: true
+    path: /health
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+
+  # Security context
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    fsGroup: 1001
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+
+  # Environment configuration
+  env:
+    flaskEnv: production
+    debug: false
+    logLevel: INFO
+    prometheusEnabled: true
+
+  # Feature flags
+  features:
+    enableRegistration: true
+    enableOAuth: false
+    enable2FA: false
+    enableReceiptUpload: false
+
+# PostgreSQL configuration
+postgresql:
+  enabled: true
+  name: spendly-postgres
+  replicaCount: 1
+
+  image:
+    repository: postgres
+    tag: "15-alpine"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 5432
+
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "250m"
+    limits:
+      memory: "1Gi"
+      cpu: "1000m"
+
+  persistence:
+    enabled: true
+    storageClass: "standard"
+    size: 10Gi
+    accessMode: ReadWriteOnce
+
+  # Security context
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    fsGroup: 999
+
+  # Default database credentials (override in production)
+  database: spendly
+  username: spendly
+  # Note: Password should be set via secrets in production
+
+# Redis configuration
+redis:
+  enabled: true
+  name: spendly-redis
+  replicaCount: 1
+
+  image:
+    repository: redis
+    tag: "7-alpine"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 6379
+
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+      cpu: "500m"
+
+  persistence:
+    enabled: true
+    storageClass: "standard"
+    size: 5Gi
+    accessMode: ReadWriteOnce
+
+  # Security context
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    fsGroup: 999
+
+  # Redis configuration
+  config:
+    maxmemory: "256mb"
+    maxmemoryPolicy: "allkeys-lru"
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/limit-rps: "100"
+    nginx.ingress.kubernetes.io/limit-connections: "50"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/affinity: "cookie"
+    nginx.ingress.kubernetes.io/session-cookie-name: "spendly-affinity"
+    nginx.ingress.kubernetes.io/session-cookie-secure: "true"
+    nginx.ingress.kubernetes.io/session-cookie-httponly: "true"
+
+  hosts:
+    - host: spendly.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+
+  tls:
+    - secretName: spendly-tls-cert
+      hosts:
+        - spendly.example.com
+
+# Network policies
+networkPolicy:
+  enabled: true
+  policyTypes:
+    - Ingress
+    - Egress
+
+# Persistent storage
+persistence:
+  logs:
+    enabled: true
+    storageClass: "standard"
+    size: 5Gi
+    accessMode: ReadWriteMany
+
+  uploads:
+    enabled: true
+    storageClass: "standard"
+    size: 20Gi
+    accessMode: ReadWriteMany
+
+# Secrets (override these in production)
+secrets:
+  # Application secrets
+  secretKey: "dev-secret-key-change-in-production"
+  jwtSecretKey: "dev-jwt-secret-change-in-production"
+
+  # Database credentials
+  postgresPassword: "spendly_dev_password"
+
+  # Redis credentials
+  redisPassword: "redis_dev_password"
+
+  # External services (optional)
+  sentryDsn: ""
+  mailUsername: ""
+  mailPassword: ""
+  awsAccessKeyId: ""
+  awsSecretAccessKey: ""
+
+# Service account
+serviceAccount:
+  create: true
+  annotations: {}
+  name: "spendly-sa"
+
+# Pod affinity
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - spendly
+          topologyKey: kubernetes.io/hostname
+
+# Node selector
+nodeSelector: {}
+
+# Tolerations
+tolerations: []

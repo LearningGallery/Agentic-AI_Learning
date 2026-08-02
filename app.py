@@ -1,193 +1,252 @@
-import os
-import re
+"""
+Spendly Expense Tracker - Application Factory.
 
-from flask import Flask, redirect, render_template, request, session, url_for
-from werkzeug.security import check_password_hash
+Enterprise-grade Flask application with:
+- Configuration management (environment-aware)
+- Structured logging with correlation IDs
+- CSRF protection, rate limiting, JWT auth
+- Security headers and session hardening
+- Health check and monitoring endpoints
+- Blueprint-based modular architecture
 
-from database.db import create_user, get_db, get_user_by_email, init_db, seed_db
-from database.queries import get_user_by_id, get_summary_stats, get_recent_transactions, get_category_breakdown
+Usage:
+    from app import create_app
+    app = create_app()
 
-# Compiled regex pattern for date validation (YYYY-MM-DD format)
-DATE_PATTERN = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+    # Or via flask CLI
+    flask --app app run
+"""
 
-app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key")
+import sentry_sdk
+from flask import Flask, redirect, render_template, request
 
-with app.app_context():
-    init_db()
-    seed_db()
+from config import get_config
+from extensions import cors, csrf, jwt, limiter
+
+
+def create_app(config_class_override=None) -> Flask:
+    """
+    Application factory. Creates and configures the Flask application.
+
+    Args:
+        config_class_override: Optional config class to use instead of
+            resolving from FLASK_ENV (used by tests).
+
+    Returns:
+        Flask: Configured application instance
+    """
+    config_class = config_class_override or get_config()
+    app = Flask(__name__)
+    app.config.from_object(config_class)
+
+    # ------------------------------------------------------------------
+    # Extension initialization
+    # ------------------------------------------------------------------
+    csrf.init_app(app)
+    jwt.init_app(app)
+
+    # Configure rate limiter storage from config
+    if app.config.get("RATELIMIT_STORAGE_URL"):
+        limiter.storage_uri = app.config["RATELIMIT_STORAGE_URL"]
+    limiter.enabled = app.config.get("RATELIMIT_ENABLED", True)
+    limiter.init_app(app)
+
+    # ------------------------------------------------------------------
+    # Database initialization
+    # ------------------------------------------------------------------
+    from database.session import init_app_db
+
+    init_app_db(app)
+
+    # ------------------------------------------------------------------
+    # Logging & monitoring
+    # ------------------------------------------------------------------
+    from logging_config import init_request_logging, setup_logging
+
+    setup_logging(app)
+    init_request_logging(app)
+
+    # Sentry error tracking
+    if app.config.get("SENTRY_DSN"):
+        sentry_sdk.init(
+            dsn=app.config["SENTRY_DSN"],
+            environment=app.config["FLASK_ENV"],
+            traces_sample_rate=0.25,
+            profiles_sample_rate=0.10,
+        )
+
+    # Prometheus metrics
+    if app.config.get("PROMETHEUS_ENABLED"):
+        from prometheus_flask_exporter import PrometheusMetrics
+
+        metrics = PrometheusMetrics(app)
+        metrics.info("app_info", "Spendly expense tracker", version="1.0.0")
+
+    # ------------------------------------------------------------------
+    # Security middleware
+    # ------------------------------------------------------------------
+    register_security_headers(app)
+
+    # ------------------------------------------------------------------
+    # Error handlers
+    # ------------------------------------------------------------------
+    from exceptions import register_error_handlers
+
+    register_error_handlers(app)
+
+    # ------------------------------------------------------------------
+    # Blueprints
+    # ------------------------------------------------------------------
+    from blueprints.api import api_bp
+    from blueprints.auth import auth_bp
+    from blueprints.expenses import expenses_bp
+    from blueprints.profile import profile_bp
+    from health import health_bp
+
+    app.register_blueprint(health_bp)
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(profile_bp)
+    app.register_blueprint(expenses_bp)
+    app.register_blueprint(api_bp)
+
+    # CORS for the REST API (/api/*). The blueprint-scoped CORS in
+    # blueprints/api/__init__.py also applies; this keeps the global
+    # ``cors`` extension wired to the same resource pattern.
+    cors.init_app(app, resources={r"/api/*": {"origins": "*"}})
+
+    # ------------------------------------------------------------------
+    # Public routes
+    # ------------------------------------------------------------------
+
+    @app.route("/")
+    def landing():
+        return render_template("landing.html")
+
+    @app.route("/terms")
+    def terms():
+        return render_template("terms.html")
+
+    @app.route("/privacy")
+    def privacy():
+        return render_template("privacy.html")
+
+    # ------------------------------------------------------------------
+    # Error pages
+    # ------------------------------------------------------------------
+
+    @app.errorhandler(404)
+    def not_found(error):
+        if request.path.startswith("/api/"):
+            return {"error": "Resource not found"}, 404
+        return render_template("404.html"), 404
+
+    @app.errorhandler(500)
+    def internal_error(error):
+        app.logger.exception("Internal server error")
+        if request.path.startswith("/api/"):
+            return {"error": "Internal server error"}, 500
+        return render_template("500.html"), 500
+
+    # ------------------------------------------------------------------
+    # Context processors
+    # ------------------------------------------------------------------
+
+    @app.context_processor
+    def inject_globals():
+        """Inject global variables into all templates."""
+        from flask import session
+
+        name = session.get("name", "")
+        # Compute initials like the User model (first letter of first + last word)
+        parts = [p for p in name.split() if p]
+        initials = ""
+        if parts:
+            initials = (parts[0][0] + (parts[-1][0] if len(parts) > 1 else ""))[:2].upper()
+
+        return {
+            "current_user_name": name,
+            "current_user_email": session.get("email", ""),
+            "current_user_initials": initials or "?",
+            "current_user_first_name": parts[0] if parts else "",
+            "is_authenticated": "user_id" in session,
+            "app_version": "1.0.0",
+        }
+
+    app.logger.info("Spendly application initialized", extra={"env": app.config["FLASK_ENV"]})
+    return app
+
+
+def register_security_headers(app: Flask) -> None:
+    """
+    Register security headers middleware for all responses.
+
+    Implements security best practices:
+    - Content-Security-Policy (CSP)
+    - X-Content-Type-Options
+    - X-Frame-Options
+    - Referrer-Policy
+    - Permissions-Policy
+    - HSTS (when HTTPS)
+    """
+
+    @app.after_request
+    def add_security_headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "img-src 'self' data: https:; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com; "
+            # 'unsafe-eval' is required by the Tailwind Play CDN in dev
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' "
+            "https://cdn.jsdelivr.net https://cdn.tailwindcss.com; "
+            "connect-src 'self'"
+        )
+
+        # HTTP Strict Transport Security (only over HTTPS)
+        if request.is_secure:
+            response.headers["Strict-Transport-Security"] = (
+                "max-age=31536000; includeSubDomains; preload"
+            )
+
+        # Cache-Control for API responses
+        if request.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+
+        return response
+
+    @app.after_request
+    def prevent_caching(response):
+        """Prevent caching of authenticated pages."""
+        from flask import session
+
+        if "user_id" in session and not request.path.startswith("/static/"):
+            response.headers.setdefault("Cache-Control", "no-store, no-cache")
+        return response
 
 
 # ------------------------------------------------------------------ #
-# Routes                                                              #
+# Module-level app for WSGI servers (gunicorn, uwsgi)                 #
 # ------------------------------------------------------------------ #
-
-@app.route("/")
-def landing():
-    return render_template("landing.html")
-
-
-@app.route("/register", methods=["GET", "POST"])
-def register():
-    if request.method == "GET":
-        return render_template("register.html")
-
-    name = request.form.get("name", "").strip()
-    email = request.form.get("email", "").strip()
-    password = request.form.get("password", "")
-
-    if not name:
-        return render_template("register.html", error="Name is required"), 400
-    if not email:
-        return render_template("register.html", error="Email is required"), 400
-    if len(password) < 8:
-        return render_template(
-            "register.html", error="Password must be at least 8 characters"
-        ), 400
-    if get_user_by_email(email):
-        return render_template(
-            "register.html", error="An account with this email already exists"
-        ), 400
-
-    user_id = create_user(name, email, password)
-    session["user_id"] = user_id
-    session["name"] = name
-    return redirect(url_for("landing"))
-
-
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    if request.method == "GET":
-        return render_template("login.html")
-
-    email = request.form.get("email", "").strip()
-    password = request.form.get("password", "")
-
-    if not email or not password:
-        return render_template(
-            "login.html", error="Email and password are required"
-        ), 400
-
-    user = get_user_by_email(email)
-    if user is None or not check_password_hash(user["password_hash"], password):
-        return render_template("login.html", error="Invalid email or password"), 401
-
-    session["user_id"] = user["id"]
-    session["name"] = user["name"]
-    return redirect(url_for("profile"))
-
-
-@app.route("/terms")
-def terms():
-    return render_template("terms.html")
-
-
-@app.route("/privacy")
-def privacy():
-    return render_template("privacy.html")
-
-
-# ------------------------------------------------------------------ #
-# Placeholder routes — students will implement these                  #
-# ------------------------------------------------------------------ #
-
-@app.route("/logout")
-def logout():
-    session.clear()
-    return redirect(url_for("landing"))
-
-
-@app.route("/profile")
-def profile():
-    if not session.get("user_id"):
-        return redirect(url_for("login"))
-
-    user_id = session["user_id"]
-
-    # --------------------------------------------------------------
-    # SubAgent: user info (optional, but we keep here)
-    # --------------------------------------------------------------
-    user = get_user_by_id(user_id)  # returns dict with name,email,initials,member_since
-
-    # --------------------------------------------------------------
-    # SubAgent 2 – Summary stats
-    # --------------------------------------------------------------
-    # >>> BEGIN SUBAGENT 2 SECTION >>>
-    # Get date filter parameters from query string
-    start_date = request.args.get('start_date', None)
-    end_date = request.args.get('end_date', None)
-
-    # Validate date format (YYYY-MM-DD)
-    # If invalid, treat as None to fall back to default behavior
-    validated_start_date = start_date if start_date and DATE_PATTERN.match(start_date) else None
-    validated_end_date = end_date if end_date and DATE_PATTERN.match(end_date) else None
-
-    stats_data = get_summary_stats(user_id, validated_start_date, validated_end_date)
-    if stats_data["top_category"] == "—":
-        top_category_value = "—"
-        top_category_sublabel = "₹0.00"
-    else:
-        top_category_value = stats_data["top_category"]
-        top_category_sublabel = f"₹{stats_data['top_category_amount']:.2f}"
-
-    # Determine sublabel for total spent based on whether filtering is active
-    if validated_start_date or validated_end_date:
-        # Show date range in sublabel when filtering is active
-        date_range = []
-        if validated_start_date:
-            date_range.append(f"from {validated_start_date}")
-        if validated_end_date:
-            date_range.append(f"to {validated_end_date}")
-        date_range_str = " ".join(date_range) if date_range else ""
-        total_spent_sublabel = date_range_str
-    else:
-        # Default behavior - show "this month" when no filters applied
-        total_spent_sublabel = "this month"
-
-    stats = [
-        {"label": "Total spent", "value": f"₹{stats_data['total_spent']:.2f}", "sublabel": total_spent_sublabel},
-        {"label": "Transactions", "value": str(stats_data["transaction_count"]), "sublabel": "logged"},
-        {"label": "Top category", "value": top_category_value, "sublabel": top_category_sublabel},
-    ]
-    # <<< END SUBAGENT 2 SECTION <<<
-
-    # --------------------------------------------------------------
-    # SubAgent 1 – Transaction history
-    # --------------------------------------------------------------
-    # >>> BEGIN SUBAGENT 1 SECTION >>>
-    transactions = get_recent_transactions(user_id, start_date=validated_start_date, end_date=validated_end_date)
-    # <<< END SUBAGENT 1 SECTION <<<
-
-    # --------------------------------------------------------------
-    # SubAgent 3 – Category breakdown
-    # --------------------------------------------------------------
-    # >>> BEGIN SUBAGENT 3 SECTION >>>
-    categories = get_category_breakdown(user_id, start_date=validated_start_date, end_date=validated_end_date)
-    # <<< END SUBAGENT 3 SECTION <<<
-
-    return render_template(
-        "profile.html",
-        user=user,
-        stats=stats,
-        transactions=transactions,
-        categories=categories,
-    )
-
-
-@app.route("/expenses/add")
-def add_expense():
-    return "Add expense — coming in Step 7"
-
-
-@app.route("/expenses/<int:id>/edit")
-def edit_expense(id):
-    return "Edit expense — coming in Step 8"
-
-
-@app.route("/expenses/<int:id>/delete")
-def delete_expense(id):
-    return "Delete expense — coming in Step 9"
+app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5001)
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Run the Spendly development server")
+    parser.add_argument("--port", "-p", type=int, default=app.config["PORT"])
+    parser.add_argument("--host", type=str, default=app.config["HOST"])
+    parser.add_argument("--no-debug", action="store_true")
+    args = parser.parse_args()
+
+    print(f"\n  🚀  Spendly running at http://{args.host}:{args.port}\n")
+    app.run(
+        host=args.host,
+        port=args.port,
+        debug=not args.no_debug and app.config["DEBUG"],
+        use_reloader=True,
+    )

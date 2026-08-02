@@ -1,0 +1,132 @@
+# PostgreSQL StatefulSet for Spendly
+# Uses StatefulSet for stable network identity and persistent storage
+
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: spendly-postgres
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: database
+    app.kubernetes.io/version: "15"
+spec:
+  serviceName: spendly-postgres
+  replicas: 1  # Single instance for now; consider replication for HA
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spendly
+      app.kubernetes.io/component: database
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: spendly
+        app.kubernetes.io/component: database
+        app.kubernetes.io/version: "15"
+    spec:
+      # Security context for the pod
+      securityContext:
+        fsGroup: 999  # PostgreSQL group
+        runAsNonRoot: true
+        runAsUser: 999  # PostgreSQL user
+
+      containers:
+      - name: postgres
+        image: postgres:15-alpine
+        imagePullPolicy: IfNotPresent
+
+        ports:
+        - name: postgres
+          containerPort: 5432
+          protocol: TCP
+
+        # Environment variables from secrets and configmap
+        env:
+        - name: POSTGRES_DB
+          valueFrom:
+            secretKeyRef:
+              name: spendly-postgres-secrets
+              key: postgres-db
+        - name: POSTGRES_USER
+          valueFrom:
+            secretKeyRef:
+              name: spendly-postgres-secrets
+              key: postgres-user
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: spendly-postgres-secrets
+              key: postgres-password
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+
+        # Resource limits and requests
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+
+        # Volume mounts
+        volumeMounts:
+        - name: postgres-data
+          mountPath: /var/lib/postgresql/data
+
+        # Liveness probe - checks if PostgreSQL is running
+        livenessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - $(POSTGRES_USER)
+            - -d
+            - $(POSTGRES_DB)
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+
+        # Readiness probe - checks if PostgreSQL is ready to accept connections
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - $(POSTGRES_USER)
+            - -d
+            - $(POSTGRES_DB)
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+
+        # Security context for the container
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false  # PostgreSQL needs to write to /var/run
+          runAsNonRoot: true
+          runAsUser: 999
+          capabilities:
+            drop:
+            - ALL
+
+      # Volumes
+      volumes:
+      - name: postgres-data
+        persistentVolumeClaim:
+          claimName: spendly-postgres-pvc
+
+  # Volume claim templates for StatefulSet
+  # Note: We're using a pre-created PVC above, so this section is commented out
+  # Uncomment if you want StatefulSet to manage PVC creation automatically
+  # volumeClaimTemplates:
+  # - metadata:
+  #     name: postgres-data
+  #   spec:
+  #     accessModes: ["ReadWriteOnce"]
+  #     storageClassName: standard
+  #     resources:
+  #       requests:
+  #         storage: 10Gi

@@ -1,0 +1,75 @@
+# Persistent Volume Claims for Spendly Application
+# These PVCs request storage from the cluster's storage classes
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: spendly-postgres-pvc
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: database
+spec:
+  accessModes:
+    - ReadWriteOnce  # Single node read-write access (required for StatefulSet)
+  resources:
+    requests:
+      storage: 10Gi  # Request 10GB for PostgreSQL data
+  storageClassName: standard  # Use cluster's default storage class or specify your own
+  # For production, consider using faster storage like 'ssd' or 'premium-rwo'
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: spendly-redis-pvc
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: cache
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi  # Request 5GB for Redis persistence
+  storageClassName: standard
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: spendly-app-logs-pvc
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: application
+spec:
+  accessModes:
+    - ReadWriteMany  # Multiple pods need access to shared logs
+  resources:
+    requests:
+      storage: 5Gi  # Request 5GB for application logs
+  storageClassName: standard
+  # For ReadWriteMany, ensure your cluster has a storage class that supports it
+  # (e.g., NFS, EFS, Azure Files, GCP Filestore)
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: spendly-app-uploads-pvc
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: application
+spec:
+  accessModes:
+    - ReadWriteMany  # Multiple pods need access to shared uploads
+  resources:
+    requests:
+      storage: 20Gi  # Request 20GB for file uploads
+  storageClassName: standard
+  # Note: In production, consider using object storage (S3, GCS, Azure Blob)
+  # instead of PVC for uploads

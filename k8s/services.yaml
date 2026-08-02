@@ -1,0 +1,80 @@
+# Kubernetes Services for Spendly Application
+# Provides stable network endpoints for pods
+
+---
+# PostgreSQL Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: spendly-postgres
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: database
+spec:
+  type: ClusterIP  # Internal only, not exposed outside cluster
+  clusterIP: None  # Headless service for StatefulSet
+  ports:
+  - name: postgres
+    port: 5432
+    targetPort: postgres
+    protocol: TCP
+  selector:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: database
+  sessionAffinity: None
+
+---
+# Redis Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: spendly-redis
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: cache
+spec:
+  type: ClusterIP  # Internal only
+  ports:
+  - name: redis
+    port: 6379
+    targetPort: redis
+    protocol: TCP
+  selector:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: cache
+  sessionAffinity: ClientIP  # Sticky sessions for cache consistency
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 10800  # 3 hours
+
+---
+# Application Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: spendly-app
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: application
+  annotations:
+    # Prometheus annotations
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "5000"
+    prometheus.io/path: "/metrics"
+spec:
+  type: ClusterIP  # Use LoadBalancer or NodePort if you need external access without Ingress
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    protocol: TCP
+  selector:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: application
+  sessionAffinity: ClientIP  # Sticky sessions for stateful connections
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 3600  # 1 hour

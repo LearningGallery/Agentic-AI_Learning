@@ -1,0 +1,34 @@
+apiVersion: v2
+name: spendly
+description: A Helm chart for Spendly expense tracker application
+type: application
+
+# Application version
+version: 1.0.0
+appVersion: "1.0.0"
+
+# Metadata
+keywords:
+  - expense-tracker
+  - flask
+  - postgresql
+  - redis
+home: https://github.com/yourusername/spendly
+sources:
+  - https://github.com/yourusername/spendly
+maintainers:
+  - name: Spendly Team
+    email: team@spendly.example.com
+
+# Dependencies (optional - uncomment if using external charts)
+# dependencies:
+#   - name: postgresql
+#     version: 12.x.x
+#     repository: https://charts.bitnami.com/bitnami
+#     condition: postgresql.enabled
+#   - name: redis
+#     version: 17.x.x
+#     repository: https://charts.bitnami.com/bitnami
+#     condition: redis.enabled
+
+icon: https://raw.githubusercontent.com/yourusername/spendly/main/static/logo.png
