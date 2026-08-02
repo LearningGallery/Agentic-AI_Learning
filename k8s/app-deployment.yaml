@@ -1,0 +1,230 @@
+# Spendly Flask Application Deployment
+# Runs multiple replicas with health checks and auto-scaling support
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spendly-app
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: application
+    app.kubernetes.io/version: "1.0.0"
+spec:
+  replicas: 2  # Start with 2 replicas; HPA will scale based on load
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spendly
+      app.kubernetes.io/component: application
+
+  # Deployment strategy - RollingUpdate for zero-downtime deployments
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0  # Ensure at least one pod is always available
+      maxSurge: 1        # Allow one extra pod during updates
+
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: spendly
+        app.kubernetes.io/component: application
+        app.kubernetes.io/version: "1.0.0"
+      annotations:
+        # Prometheus scraping annotations
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "5000"
+        prometheus.io/path: "/metrics"
+    spec:
+      # Security context for the pod
+      securityContext:
+        fsGroup: 1001
+        runAsNonRoot: true
+        runAsUser: 1001
+
+      # Init container to wait for database migrations (optional)
+      initContainers:
+      - name: wait-for-postgres
+        image: postgres:15-alpine
+        command:
+        - sh
+        - -c
+        - |
+          until pg_isready -h spendly-postgres -U $(POSTGRES_USER) -d $(POSTGRES_DB); do
+            echo "Waiting for PostgreSQL to be ready..."
+            sleep 2
+          done
+        env:
+        - name: POSTGRES_USER
+          valueFrom:
+            secretKeyRef:
+              name: spendly-postgres-secrets
+              key: postgres-user
+        - name: POSTGRES_DB
+          valueFrom:
+            secretKeyRef:
+              name: spendly-postgres-secrets
+              key: postgres-db
+
+      containers:
+      - name: spendly
+        image: spendly/app:latest  # Replace with your actual image registry
+        imagePullPolicy: Always
+
+        ports:
+        - name: http
+          containerPort: 5000
+          protocol: TCP
+
+        # Environment variables from ConfigMap
+        envFrom:
+        - configMapRef:
+            name: spendly-config
+
+        # Environment variables from Secrets
+        env:
+        # Database credentials
+        - name: POSTGRES_USER
+          valueFrom:
+            secretKeyRef:
+              name: spendly-postgres-secrets
+              key: postgres-user
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: spendly-postgres-secrets
+              key: postgres-password
+        - name: POSTGRES_DB
+          valueFrom:
+            secretKeyRef:
+              name: spendly-postgres-secrets
+              key: postgres-db
+        - name: DATABASE_URL
+          value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(DATABASE_HOST):$(DATABASE_PORT)/$(POSTGRES_DB)"
+
+        # Redis credentials
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: spendly-redis-secrets
+              key: redis-password
+        - name: REDIS_URL
+          value: "redis://:$(REDIS_PASSWORD)@$(REDIS_HOST):$(REDIS_PORT)/0"
+
+        # Application secrets
+        - name: SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: spendly-app-secrets
+              key: secret-key
+        - name: JWT_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: spendly-app-secrets
+              key: jwt-secret-key
+
+        # Optional: External service credentials
+        - name: SENTRY_DSN
+          valueFrom:
+            secretKeyRef:
+              name: spendly-external-secrets
+              key: sentry-dsn
+              optional: true
+
+        # Resource limits and requests
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+
+        # Volume mounts
+        volumeMounts:
+        - name: logs
+          mountPath: /app/logs
+        - name: uploads
+          mountPath: /app/uploads
+
+        # Startup probe - gives the app time to start
+        # Useful for slow-starting applications
+        startupProbe:
+          httpGet:
+            path: /health
+            port: http
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 6  # 60 seconds total
+          successThreshold: 1
+
+        # Liveness probe - checks if the app is running
+        # Kubernetes will restart the pod if this fails
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+            scheme: HTTP
+          initialDelaySeconds: 15
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 3
+          successThreshold: 1
+
+        # Readiness probe - checks if the app is ready to serve traffic
+        # Kubernetes will not route traffic to the pod if this fails
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+            scheme: HTTP
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+          successThreshold: 1
+
+        # Security context for the container
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false  # App needs to write logs
+          runAsNonRoot: true
+          runAsUser: 1001
+          capabilities:
+            drop:
+            - ALL
+
+      # Volumes
+      volumes:
+      - name: logs
+        persistentVolumeClaim:
+          claimName: spendly-app-logs-pvc
+      - name: uploads
+        persistentVolumeClaim:
+          claimName: spendly-app-uploads-pvc
+
+      # Restart policy
+      restartPolicy: Always
+
+      # DNS policy
+      dnsPolicy: ClusterFirst
+
+      # Pod affinity - prefer spreading pods across different nodes
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                  - spendly
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values:
+                  - application
+              topologyKey: kubernetes.io/hostname

@@ -1,0 +1,171 @@
+# Network Policies for Spendly Application
+# Provides network-level isolation between components
+
+---
+# Default deny all ingress traffic (whitelist approach)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: spendly
+spec:
+  podSelector: {}  # Apply to all pods in namespace
+  policyTypes:
+  - Ingress
+
+---
+# Allow application pods to access PostgreSQL
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-to-postgres
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: database
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: spendly
+      app.kubernetes.io/component: database
+  policyTypes:
+  - Ingress
+  ingress:
+  # Allow from application pods only
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: spendly
+          app.kubernetes.io/component: application
+    ports:
+    - protocol: TCP
+      port: 5432
+
+---
+# Allow application pods to access Redis
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-to-redis
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: cache
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: spendly
+      app.kubernetes.io/component: cache
+  policyTypes:
+  - Ingress
+  ingress:
+  # Allow from application pods only
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: spendly
+          app.kubernetes.io/component: application
+    ports:
+    - protocol: TCP
+      port: 6379
+
+---
+# Allow ingress to application pods from ingress controller
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-app
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: application
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: spendly
+      app.kubernetes.io/component: application
+  policyTypes:
+  - Ingress
+  ingress:
+  # Allow from NGINX Ingress Controller
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: ingress-nginx
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: ingress-nginx
+    ports:
+    - protocol: TCP
+      port: 5000
+  # Allow health checks from within namespace
+  - from:
+    - podSelector: {}
+    ports:
+    - protocol: TCP
+      port: 5000
+
+---
+# Allow egress from application pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-egress
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: application
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: spendly
+      app.kubernetes.io/component: application
+  policyTypes:
+  - Egress
+  egress:
+  # Allow to PostgreSQL
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: spendly
+          app.kubernetes.io/component: database
+    ports:
+    - protocol: TCP
+      port: 5432
+  # Allow to Redis
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: spendly
+          app.kubernetes.io/component: cache
+    ports:
+    - protocol: TCP
+      port: 6379
+  # Allow DNS resolution
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+  # Allow external HTTPS (for email, Sentry, AWS, etc.)
+  - to:
+    - namespaceSelector: {}
+    ports:
+    - protocol: TCP
+      port: 443
+    - protocol: TCP
+      port: 587  # SMTP with TLS
+
+---
+# Note: Network policies require a CNI plugin that supports them
+# Examples: Calico, Cilium, Weave Net
+#
+# Verify your cluster supports network policies:
+# kubectl get pods -n kube-system | grep -E 'calico|cilium|weave'
+#
+# Test network policies:
+# kubectl run -it --rm debug --image=alpine --restart=Never -n spendly -- sh
+# apk add curl
+# curl http://spendly-app:80  # Should work from within namespace

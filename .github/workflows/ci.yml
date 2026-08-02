@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install flake8 black bandit
+      - run: flake8 --max-line-length=120 --ignore=E501,W503 blueprints/ database/ models/ app.py config.py
+      - run: black --check --line-length=120 blueprints/ database/ models/ app.py config.py
+      - run: bandit -r blueprints/ database/ models/ app.py -ll
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -r requirements-dev.txt
+      - run: FLASK_ENV=testing pytest tests/ -v --tb=short --cov=. --cov-report=xml
+      - uses: codecov/codecov-action@v4
+        if: matrix.python-version == '3.11'
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build -t spendly:${{ github.sha }} .
+      - name: Verify health
+        run: |
+          # gunicorn binds 0.0.0.0:5000 inside the container, so map the
+          # published host port 5001 to container port 5000.
+          docker run -d --name spendly-test -p 5001:5000 \
+            -e FLASK_ENV=production \
+            -e SECRET_KEY=test-secret-for-ci \
+            -e DATABASE_URL=postgresql://spendly:spendly@localhost:5432/spendly \
+            -e REDIS_URL=redis://localhost:6379/0 \
+            spendly:${{ github.sha }}
+          sleep 5
+          if curl -f http://localhost:5001/health; then
+            echo "Health check passed"
+          else
+            echo "Health check failed; container logs:"
+            docker logs spendly-test || true
+            docker stop spendly-test || true
+            exit 1
+          fi
+          docker stop spendly-test

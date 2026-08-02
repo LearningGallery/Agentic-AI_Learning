@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Something went wrong — Spendly{% endblock %}
+
+{% block content %}
+<section class="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-10">
+    <div class="text-center">
+        <p class="font-display text-7xl font-bold text-primary-600 dark:text-primary-400 sm:text-8xl">500</p>
+        <h1 class="mt-4 font-display text-2xl font-bold sm:text-3xl">Something went wrong</h1>
+        <p class="mt-2 text-slate-500 dark:text-slate-400">Something went wrong on our end.</p>
+        <p class="mt-1 text-sm text-slate-400 dark:text-slate-500">We've logged the issue and our team has been notified.<br>Please try again in a few minutes.</p>
+        <a href="{{ url_for('landing') }}" class="mt-6 inline-block rounded-xl bg-primary-600 px-6 py-3 text-sm font-bold text-white transition hover:bg-primary-700">Go to homepage</a>
+    </div>
+</section>
+{% endblock %}

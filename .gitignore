@@ -44,3 +44,29 @@ htmlcov/
 
 # macOS
 .DS_Store
+
+# Logs
+logs/
+*.log
+server.log
+
+# Temporary files
+*.txt
+cookies*.txt
+bad_cookies.txt
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# Docker
+.dockerignore
+
+# Uploads (local development)
+uploads/
+receipts/
+
+# IDE
+*.sublime-*
+*.code-workspace

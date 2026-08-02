@@ -1,0 +1,82 @@
+# Horizontal Pod Autoscaler for Spendly Application
+# Automatically scales pods based on CPU and memory utilization
+
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: spendly-app-hpa
+  namespace: spendly
+  labels:
+    app.kubernetes.io/name: spendly
+    app.kubernetes.io/component: application
+spec:
+  # Target deployment to scale
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: spendly-app
+
+  # Minimum and maximum number of replicas
+  minReplicas: 2
+  maxReplicas: 10
+
+  # Scaling behavior
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300  # Wait 5 minutes before scaling down
+      policies:
+      - type: Percent
+        value: 50  # Scale down by 50% of current pods
+        periodSeconds: 60
+      - type: Pods
+        value: 2  # Or scale down by max 2 pods
+        periodSeconds: 60
+      selectPolicy: Min  # Choose the policy that removes fewer pods
+    scaleUp:
+      stabilizationWindowSeconds: 60  # Wait 1 minute before scaling up
+      policies:
+      - type: Percent
+        value: 100  # Scale up by 100% of current pods
+        periodSeconds: 30
+      - type: Pods
+        value: 4  # Or scale up by max 4 pods
+        periodSeconds: 30
+      selectPolicy: Max  # Choose the policy that adds more pods
+
+  # Metrics to scale on
+  metrics:
+  # CPU-based scaling
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70  # Scale when average CPU > 70%
+
+  # Memory-based scaling
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80  # Scale when average memory > 80%
+
+  # Optional: Custom metrics (requires metrics server and adapter)
+  # - type: Pods
+  #   pods:
+  #     metric:
+  #       name: http_requests_per_second
+  #     target:
+  #       type: AverageValue
+  #       averageValue: "1000"  # Scale when requests/sec > 1000
+
+---
+# Note: HPA requires metrics-server to be installed in the cluster
+# Install with: kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+#
+# Verify metrics-server is running:
+# kubectl get deployment metrics-server -n kube-system
+#
+# Check if metrics are available:
+# kubectl top nodes
+# kubectl top pods -n spendly
