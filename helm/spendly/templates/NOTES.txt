@@ -1,0 +1,50 @@
+Thank you for installing {{ .Chart.Name }}!
+
+Your release is named {{ .Release.Name }}.
+
+To learn more about the release, try:
+
+  $ helm status {{ .Release.Name }} -n {{ .Values.namespace }}
+  $ helm get all {{ .Release.Name }} -n {{ .Values.namespace }}
+
+{{- if .Values.ingress.enabled }}
+
+The application should be accessible at:
+{{- range .Values.ingress.hosts }}
+  https://{{ .host }}
+{{- end }}
+
+{{- else }}
+
+To access the application, run:
+
+  $ kubectl port-forward -n {{ .Values.namespace }} svc/{{ .Values.app.name }}-app {{ .Values.app.service.port }}:{{ .Values.app.service.port }}
+
+Then visit: http://localhost:{{ .Values.app.service.port }}
+
+{{- end }}
+
+Check pod status:
+  $ kubectl get pods -n {{ .Values.namespace }} -l app.kubernetes.io/name={{ .Values.app.name }}
+
+View logs:
+  $ kubectl logs -n {{ .Values.namespace }} -l app.kubernetes.io/name={{ .Values.app.name }},app.kubernetes.io/component=application --tail=100 -f
+
+Check database status:
+  $ kubectl get pods -n {{ .Values.namespace }} -l app.kubernetes.io/component=database
+
+Check Redis status:
+  $ kubectl get pods -n {{ .Values.namespace }} -l app.kubernetes.io/component=cache
+
+{{- if .Values.app.autoscaling.enabled }}
+
+Autoscaling is enabled. Current status:
+  $ kubectl get hpa -n {{ .Values.namespace }} {{ .Values.app.name }}-app-hpa
+
+{{- end }}
+
+For troubleshooting:
+  $ kubectl describe pod -n {{ .Values.namespace }} <pod-name>
+  $ kubectl logs -n {{ .Values.namespace }} <pod-name> --previous
+
+Happy expense tracking! 💰

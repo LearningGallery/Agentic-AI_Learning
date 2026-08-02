@@ -1,0 +1,87 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+
+# Virtual Environment
+venv/
+env/
+ENV/
+.venv
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+secrets/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+tests/
+*.db
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+.circleci/
+
+# Documentation
+docs/
+*.md
+README.md
+LICENSE
+
+# Logs
+logs/
+*.log
+
+# Database files (use external DB in production)
+*.db
+*.sqlite
+*.sqlite3
+spendly.db
+
+# Uploads (use external storage in production)
+uploads/
+*.jpg
+*.jpeg
+*.png
+*.pdf
+
+# Docker
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# Kubernetes
+k8s/
+helm/
+
+# Misc
+.cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/

@@ -21,6 +21,9 @@ __pycache__/
 # Database (local data, not source)
 expense_tracker.db
 *.db
+*.db-shm
+*.db-wal
+*.db-*
 *.sqlite
 *.sqlite3
 

@@ -1,0 +1,19 @@
+# Dev dependencies
+-r requirements.txt
+
+# Testing
+pytest==8.3.5
+pytest-flask==1.3.0
+pytest-cov==6.0.0
+pytest-mock==3.14.0
+faker==33.1.0
+factory-boy==3.3.1
+
+# Linting & formatting
+black==24.10.0
+flake8==7.1.1
+mypy==1.13.0
+bandit==1.8.0
+
+# Pre-commit
+pre-commit==4.0.1
